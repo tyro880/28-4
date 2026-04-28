@@ -28,4 +28,10 @@ public class Account {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+
+    private String password;
+
+    private Integer wrongPasswordCount = 0;
+
+    private Boolean isLocked = false;
 }

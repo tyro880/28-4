@@ -14,4 +14,7 @@ public class DepositDTO {
 
     @NotNull(message = "存款金额不能为空")
     private BigDecimal amount;
+
+    @NotBlank(message = "密码不能为空")
+    private String password;
 }

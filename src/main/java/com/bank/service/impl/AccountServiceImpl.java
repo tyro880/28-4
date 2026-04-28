@@ -50,6 +50,9 @@ public class AccountServiceImpl implements AccountService {
         account.setVersion(0);
         account.setCreateTime(LocalDateTime.now());
         account.setUpdateTime(LocalDateTime.now());
+        account.setPassword(dto.getPassword());
+        account.setWrongPasswordCount(0);
+        account.setIsLocked(false);
         
         accountMapper.insert(account);
         
@@ -71,8 +74,11 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("账户不存在");
         }
 
+        validateAccountAndPassword(account, dto.getPassword());
+
         BigDecimal newBalance = account.getBalance().add(dto.getAmount());
         account.setBalance(newBalance);
+        account.setUpdateTime(LocalDateTime.now());
 
         int updateCount = accountMapper.updateById(account);
         if (updateCount <= 0) {
@@ -83,6 +89,34 @@ public class AccountServiceImpl implements AccountService {
         saveTransactionRecord(dto.getAccountNo(), null, dto.getAmount(), TransactionType.DEPOSIT, newBalance);
         log.info("存款成功，账号: {}, 存款金额: {}, 余额: {}", dto.getAccountNo(), dto.getAmount(), newBalance);
         return account;
+    }
+
+    private void validateAccountAndPassword(Account account, String inputPassword) {
+        if (Boolean.TRUE.equals(account.getIsLocked())) {
+            throw new BusinessException("账户已被锁定，请联系银行解锁");
+        }
+
+        if (!account.getPassword().equals(inputPassword)) {
+            int newWrongCount = (account.getWrongPasswordCount() == null ? 0 : account.getWrongPasswordCount()) + 1;
+            account.setWrongPasswordCount(newWrongCount);
+            
+            if (newWrongCount >= 3) {
+                account.setIsLocked(true);
+                account.setUpdateTime(LocalDateTime.now());
+                accountMapper.updateById(account);
+                throw new BusinessException("密码错误已达3次，账户已被锁定，请联系银行解锁");
+            }
+            
+            account.setUpdateTime(LocalDateTime.now());
+            accountMapper.updateById(account);
+            throw new BusinessException("密码错误，剩余尝试次数: " + (3 - newWrongCount));
+        }
+
+        if (account.getWrongPasswordCount() != null && account.getWrongPasswordCount() > 0) {
+            account.setWrongPasswordCount(0);
+            account.setUpdateTime(LocalDateTime.now());
+            accountMapper.updateById(account);
+        }
     }
 
     @Override
@@ -97,12 +131,15 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("账户不存在");
         }
 
+        validateAccountAndPassword(account, dto.getPassword());
+
         if (account.getBalance().compareTo(dto.getAmount()) < 0) {
             throw new InsufficientBalanceException("余额不足，当前余额: " + account.getBalance() + ", 取款金额: " + dto.getAmount());
         }
 
         BigDecimal newBalance = account.getBalance().subtract(dto.getAmount());
         account.setBalance(newBalance);
+        account.setUpdateTime(LocalDateTime.now());
 
         int updateCount = accountMapper.updateById(account);
         if (updateCount <= 0) {
@@ -140,6 +177,8 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("转入账户不存在: " + toAccountNo);
         }
 
+        validateAccountAndPassword(fromAccount, dto.getPassword());
+
         if (fromAccount.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException("余额不足，当前余额: " + fromAccount.getBalance() + ", 转账金额: " + amount);
         }
@@ -148,7 +187,9 @@ public class AccountServiceImpl implements AccountService {
         BigDecimal toNewBalance = toAccount.getBalance().add(amount);
 
         fromAccount.setBalance(fromNewBalance);
+        fromAccount.setUpdateTime(LocalDateTime.now());
         toAccount.setBalance(toNewBalance);
+        toAccount.setUpdateTime(LocalDateTime.now());
 
         if (fromAccountNo.compareTo(toAccountNo) < 0) {
             updateAccount(fromAccount);

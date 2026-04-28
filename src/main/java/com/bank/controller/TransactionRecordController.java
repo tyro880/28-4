@@ -25,9 +25,13 @@ public class TransactionRecordController {
     @GetMapping("/page/{accountNo}")
     public Result<Page<TransactionRecord>> getTransactionPage(
             @PathVariable String accountNo,
-            @RequestParam(defaultValue = "1") Integer pageNum,
-            @RequestParam(defaultValue = "10") Integer pageSize) {
-        Page<TransactionRecord> page = transactionRecordService.getByAccountNoPage(accountNo, pageNum, pageSize);
-        return Result.success(page);
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(required = false, defaultValue = "10") Integer pageSize) {
+        int actualPage = (page != null) ? page : pageNum;
+        int actualLimit = (limit != null) ? limit : pageSize;
+        Page<TransactionRecord> resultPage = transactionRecordService.getByAccountNoPage(accountNo, actualPage, actualLimit);
+        return Result.success(resultPage);
     }
 }

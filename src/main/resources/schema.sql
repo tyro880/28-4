@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS account (
     version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    password VARCHAR(6) COMMENT '6位数字密码',
+    wrong_password_count INT NOT NULL DEFAULT 0 COMMENT '密码错误次数',
+    is_locked TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否锁定 0-否 1-是',
     INDEX idx_account_no (account_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账户表';
 
@@ -33,6 +36,11 @@ CREATE TABLE IF NOT EXISTS transaction_record (
 
 -- 已存在表添加 version 字段（可选，用于升级）
 -- ALTER TABLE account ADD COLUMN version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号' AFTER balance;
+
+-- 已存在表添加密码和锁定字段（可选，用于升级）
+-- ALTER TABLE account ADD COLUMN password VARCHAR(6) COMMENT '6位数字密码' AFTER update_time;
+-- ALTER TABLE account ADD COLUMN wrong_password_count INT NOT NULL DEFAULT 0 COMMENT '密码错误次数' AFTER password;
+-- ALTER TABLE account ADD COLUMN is_locked TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否锁定 0-否 1-是' AFTER wrong_password_count;
 
 -- 已存在表修改交易流水表结构（可选，用于升级）
 -- ALTER TABLE transaction_record ADD COLUMN account_no VARCHAR(20) NOT NULL COMMENT '关联账号' AFTER transaction_no;
