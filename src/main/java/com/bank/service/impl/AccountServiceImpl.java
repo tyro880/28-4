@@ -15,6 +15,7 @@ import com.bank.mapper.TransactionRecordMapper;
 import com.bank.service.AccountService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +34,7 @@ public class AccountServiceImpl implements AccountService {
     private final TransactionRecordMapper transactionRecordMapper;
     private final Random random = new Random();
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -50,7 +52,7 @@ public class AccountServiceImpl implements AccountService {
         account.setVersion(0);
         account.setCreateTime(LocalDateTime.now());
         account.setUpdateTime(LocalDateTime.now());
-        account.setPassword(dto.getPassword());
+        account.setPassword(passwordEncoder.encode(dto.getPassword()));
         account.setWrongPasswordCount(0);
         account.setIsLocked(false);
         
@@ -96,26 +98,38 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("账户已被锁定，请联系银行解锁");
         }
 
-        if (!account.getPassword().equals(inputPassword)) {
+        if (!passwordEncoder.matches(inputPassword, account.getPassword())) {
             int newWrongCount = (account.getWrongPasswordCount() == null ? 0 : account.getWrongPasswordCount()) + 1;
             account.setWrongPasswordCount(newWrongCount);
             
             if (newWrongCount >= 3) {
                 account.setIsLocked(true);
                 account.setUpdateTime(LocalDateTime.now());
-                accountMapper.updateById(account);
+                int updateCount = accountMapper.updateById(account);
+                if (updateCount <= 0) {
+                    log.warn("账户锁定乐观锁冲突，账号: {}, 当前version: {}", account.getAccountNo(), account.getVersion());
+                    throw new BusinessException("系统繁忙，请稍后重试");
+                }
                 throw new BusinessException("密码错误已达3次，账户已被锁定，请联系银行解锁");
             }
             
             account.setUpdateTime(LocalDateTime.now());
-            accountMapper.updateById(account);
+            int updateCount = accountMapper.updateById(account);
+            if (updateCount <= 0) {
+                log.warn("密码错误次数累加乐观锁冲突，账号: {}, 当前version: {}", account.getAccountNo(), account.getVersion());
+                throw new BusinessException("系统繁忙，请稍后重试");
+            }
             throw new BusinessException("密码错误，剩余尝试次数: " + (3 - newWrongCount));
         }
 
         if (account.getWrongPasswordCount() != null && account.getWrongPasswordCount() > 0) {
             account.setWrongPasswordCount(0);
             account.setUpdateTime(LocalDateTime.now());
-            accountMapper.updateById(account);
+            int updateCount = accountMapper.updateById(account);
+            if (updateCount <= 0) {
+                log.warn("重置错误次数乐观锁冲突，账号: {}, 当前version: {}", account.getAccountNo(), account.getVersion());
+                throw new BusinessException("系统繁忙，请稍后重试");
+            }
         }
     }
 
@@ -215,11 +229,13 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
-    public BigDecimal getBalance(String accountNo) {
+    @Transactional(rollbackFor = Exception.class)
+    public BigDecimal getBalance(String accountNo, String password) {
         Account account = getByAccountNo(accountNo);
         if (account == null) {
             throw new BusinessException("账户不存在");
         }
+        validateAccountAndPassword(account, password);
         return account.getBalance();
     }
 

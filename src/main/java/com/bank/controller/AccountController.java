@@ -2,6 +2,7 @@ package com.bank.controller;
 
 import com.bank.common.Result;
 import com.bank.dto.DepositDTO;
+import com.bank.dto.GetBalanceDTO;
 import com.bank.dto.OpenAccountDTO;
 import com.bank.dto.TransferDTO;
 import com.bank.dto.WithdrawDTO;
@@ -48,11 +49,11 @@ public class AccountController {
         return Result.success();
     }
 
-    @GetMapping("/balance/{accountNo}")
-    public Result<Map<String, Object>> getBalance(@PathVariable String accountNo) {
-        BigDecimal balance = accountService.getBalance(accountNo);
+    @PostMapping("/balance")
+    public Result<Map<String, Object>> getBalance(@Valid @RequestBody GetBalanceDTO dto) {
+        BigDecimal balance = accountService.getBalance(dto.getAccountNo(), dto.getPassword());
         Map<String, Object> result = new HashMap<>();
-        result.put("accountNo", accountNo);
+        result.put("accountNo", dto.getAccountNo());
         result.put("balance", balance);
         return Result.success(result);
     }

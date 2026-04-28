@@ -18,7 +18,7 @@ public interface AccountService {
 
     void transfer(TransferDTO dto);
 
-    BigDecimal getBalance(String accountNo);
+    BigDecimal getBalance(String accountNo, String password);
 
     Account getByAccountNo(String accountNo);
 }
