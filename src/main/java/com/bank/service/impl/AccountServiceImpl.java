@@ -33,9 +33,6 @@ public class AccountServiceImpl implements AccountService {
     private final TransactionRecordMapper transactionRecordMapper;
     private final Random random = new Random();
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyyMMdd");
-    
-    private static final int MAX_RETRY_TIMES = 5;
-    private static final long RETRY_INTERVAL_MS = 50;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -69,31 +66,23 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("存款金额必须大于0");
         }
 
-        int retryCount = 0;
-        while (retryCount < MAX_RETRY_TIMES) {
-            Account account = getByAccountNo(dto.getAccountNo());
-            if (account == null) {
-                throw new BusinessException("账户不存在");
-            }
-
-            BigDecimal originalBalance = account.getBalance();
-            BigDecimal newBalance = originalBalance.add(dto.getAmount());
-            
-            account.setBalance(newBalance);
-            
-            int updateCount = accountMapper.updateById(account);
-            if (updateCount > 0) {
-                saveTransactionRecord(dto.getAccountNo(), null, dto.getAmount(), TransactionType.DEPOSIT, newBalance);
-                log.info("存款成功，账号: {}, 存款金额: {}, 余额: {}", dto.getAccountNo(), dto.getAmount(), newBalance);
-                return account;
-            }
-            
-            retryCount++;
-            log.warn("存款乐观锁冲突，重试第 {} 次，账号: {}", retryCount, dto.getAccountNo());
-            sleep(RETRY_INTERVAL_MS);
+        Account account = getByAccountNo(dto.getAccountNo());
+        if (account == null) {
+            throw new BusinessException("账户不存在");
         }
-        
-        throw new BusinessException("存款失败，系统繁忙，请稍后重试");
+
+        BigDecimal newBalance = account.getBalance().add(dto.getAmount());
+        account.setBalance(newBalance);
+
+        int updateCount = accountMapper.updateById(account);
+        if (updateCount <= 0) {
+            log.warn("存款乐观锁冲突，账号: {}, 当前version: {}", dto.getAccountNo(), account.getVersion());
+            throw new BusinessException("系统繁忙，请稍后重试");
+        }
+
+        saveTransactionRecord(dto.getAccountNo(), null, dto.getAmount(), TransactionType.DEPOSIT, newBalance);
+        log.info("存款成功，账号: {}, 存款金额: {}, 余额: {}", dto.getAccountNo(), dto.getAmount(), newBalance);
+        return account;
     }
 
     @Override
@@ -103,95 +92,85 @@ public class AccountServiceImpl implements AccountService {
             throw new BusinessException("取款金额必须大于0");
         }
 
-        int retryCount = 0;
-        while (retryCount < MAX_RETRY_TIMES) {
-            Account account = getByAccountNo(dto.getAccountNo());
-            if (account == null) {
-                throw new BusinessException("账户不存在");
-            }
-
-            BigDecimal originalBalance = account.getBalance();
-            if (originalBalance.compareTo(dto.getAmount()) < 0) {
-                throw new InsufficientBalanceException("余额不足，当前余额: " + originalBalance + ", 取款金额: " + dto.getAmount());
-            }
-
-            BigDecimal newBalance = originalBalance.subtract(dto.getAmount());
-            account.setBalance(newBalance);
-            
-            int updateCount = accountMapper.updateById(account);
-            if (updateCount > 0) {
-                saveTransactionRecord(dto.getAccountNo(), null, dto.getAmount(), TransactionType.WITHDRAW, newBalance);
-                log.info("取款成功，账号: {}, 取款金额: {}, 余额: {}", dto.getAccountNo(), dto.getAmount(), newBalance);
-                return account;
-            }
-            
-            retryCount++;
-            log.warn("取款乐观锁冲突，重试第 {} 次，账号: {}", retryCount, dto.getAccountNo());
-            sleep(RETRY_INTERVAL_MS);
+        Account account = getByAccountNo(dto.getAccountNo());
+        if (account == null) {
+            throw new BusinessException("账户不存在");
         }
-        
-        throw new BusinessException("取款失败，系统繁忙，请稍后重试");
+
+        if (account.getBalance().compareTo(dto.getAmount()) < 0) {
+            throw new InsufficientBalanceException("余额不足，当前余额: " + account.getBalance() + ", 取款金额: " + dto.getAmount());
+        }
+
+        BigDecimal newBalance = account.getBalance().subtract(dto.getAmount());
+        account.setBalance(newBalance);
+
+        int updateCount = accountMapper.updateById(account);
+        if (updateCount <= 0) {
+            log.warn("取款乐观锁冲突，账号: {}, 当前version: {}", dto.getAccountNo(), account.getVersion());
+            throw new BusinessException("系统繁忙，请稍后重试");
+        }
+
+        saveTransactionRecord(dto.getAccountNo(), null, dto.getAmount(), TransactionType.WITHDRAW, newBalance);
+        log.info("取款成功，账号: {}, 取款金额: {}, 余额: {}", dto.getAccountNo(), dto.getAmount(), newBalance);
+        return account;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void transfer(TransferDTO dto) {
-        if (dto.getFromAccountNo().equals(dto.getToAccountNo())) {
+        String fromAccountNo = dto.getFromAccountNo();
+        String toAccountNo = dto.getToAccountNo();
+        BigDecimal amount = dto.getAmount();
+
+        if (fromAccountNo.equals(toAccountNo)) {
             throw new BusinessException("不能给自己转账");
         }
 
-        if (dto.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("转账金额必须大于0");
         }
 
-        int retryCount = 0;
-        while (retryCount < MAX_RETRY_TIMES) {
-            Account fromAccount = getByAccountNo(dto.getFromAccountNo());
-            Account toAccount = getByAccountNo(dto.getToAccountNo());
+        Account fromAccount = getByAccountNo(fromAccountNo);
+        Account toAccount = getByAccountNo(toAccountNo);
 
-            if (fromAccount == null) {
-                throw new BusinessException("转出账户不存在: " + dto.getFromAccountNo());
-            }
-            if (toAccount == null) {
-                throw new BusinessException("转入账户不存在: " + dto.getToAccountNo());
-            }
-
-            if (fromAccount.getBalance().compareTo(dto.getAmount()) < 0) {
-                throw new InsufficientBalanceException("余额不足，当前余额: " + fromAccount.getBalance() + ", 转账金额: " + dto.getAmount());
-            }
-
-            BigDecimal fromNewBalance = fromAccount.getBalance().subtract(dto.getAmount());
-            BigDecimal toNewBalance = toAccount.getBalance().add(dto.getAmount());
-            
-            fromAccount.setBalance(fromNewBalance);
-            toAccount.setBalance(toNewBalance);
-            
-            int fromUpdateCount = accountMapper.updateById(fromAccount);
-            if (fromUpdateCount <= 0) {
-                retryCount++;
-                log.warn("转账-转出乐观锁冲突，重试第 {} 次，转出账号: {}", retryCount, dto.getFromAccountNo());
-                sleep(RETRY_INTERVAL_MS);
-                continue;
-            }
-            
-            int toUpdateCount = accountMapper.updateById(toAccount);
-            if (toUpdateCount <= 0) {
-                retryCount++;
-                log.warn("转账-转入乐观锁冲突，重试第 {} 次，转入账号: {}", retryCount, dto.getToAccountNo());
-                sleep(RETRY_INTERVAL_MS);
-                continue;
-            }
-            
-            saveTransactionRecord(dto.getFromAccountNo(), dto.getToAccountNo(), dto.getAmount(), TransactionType.TRANSFER_OUT, fromNewBalance);
-            saveTransactionRecord(dto.getToAccountNo(), dto.getFromAccountNo(), dto.getAmount(), TransactionType.TRANSFER_IN, toNewBalance);
-            
-            log.info("转账成功，转出账号: {}, 转入账号: {}, 转账金额: {}, 转出后余额: {}, 转入后余额: {}", 
-                    dto.getFromAccountNo(), dto.getToAccountNo(), dto.getAmount(), 
-                    fromNewBalance, toNewBalance);
-            return;
+        if (fromAccount == null) {
+            throw new BusinessException("转出账户不存在: " + fromAccountNo);
         }
-        
-        throw new BusinessException("转账失败，系统繁忙，请稍后重试");
+        if (toAccount == null) {
+            throw new BusinessException("转入账户不存在: " + toAccountNo);
+        }
+
+        if (fromAccount.getBalance().compareTo(amount) < 0) {
+            throw new InsufficientBalanceException("余额不足，当前余额: " + fromAccount.getBalance() + ", 转账金额: " + amount);
+        }
+
+        BigDecimal fromNewBalance = fromAccount.getBalance().subtract(amount);
+        BigDecimal toNewBalance = toAccount.getBalance().add(amount);
+
+        fromAccount.setBalance(fromNewBalance);
+        toAccount.setBalance(toNewBalance);
+
+        if (fromAccountNo.compareTo(toAccountNo) < 0) {
+            updateAccount(fromAccount);
+            updateAccount(toAccount);
+        } else {
+            updateAccount(toAccount);
+            updateAccount(fromAccount);
+        }
+
+        saveTransactionRecord(fromAccountNo, toAccountNo, amount, TransactionType.TRANSFER_OUT, fromNewBalance);
+        saveTransactionRecord(toAccountNo, fromAccountNo, amount, TransactionType.TRANSFER_IN, toNewBalance);
+
+        log.info("转账成功，转出账号: {}, 转入账号: {}, 转账金额: {}, 转出后余额: {}, 转入后余额: {}", 
+                fromAccountNo, toAccountNo, amount, fromNewBalance, toNewBalance);
+    }
+
+    private void updateAccount(Account account) {
+        int count = accountMapper.updateById(account);
+        if (count <= 0) {
+            log.warn("更新账户乐观锁冲突，账号: {}, 当前version: {}", account.getAccountNo(), account.getVersion());
+            throw new BusinessException("系统繁忙，请稍后重试");
+        }
     }
 
     @Override
@@ -231,13 +210,5 @@ public class AccountServiceImpl implements AccountService {
 
     private String generateTransactionNo() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 32);
-    }
-    
-    private void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }
