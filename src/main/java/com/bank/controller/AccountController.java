@@ -2,13 +2,14 @@ package com.bank.controller;
 
 import com.bank.common.Result;
 import com.bank.dto.DepositDTO;
-import com.bank.dto.GetBalanceDTO;
 import com.bank.dto.OpenAccountDTO;
 import com.bank.dto.TransferDTO;
 import com.bank.dto.WithdrawDTO;
 import com.bank.entity.Account;
 import com.bank.service.AccountService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -49,11 +50,15 @@ public class AccountController {
         return Result.success();
     }
 
-    @PostMapping("/balance")
-    public Result<Map<String, Object>> getBalance(@Valid @RequestBody GetBalanceDTO dto) {
-        BigDecimal balance = accountService.getBalance(dto.getAccountNo(), dto.getPassword());
+    @GetMapping("/balance/{accountNo}")
+    public Result<Map<String, Object>> getBalance(
+            @PathVariable String accountNo,
+            @RequestParam @NotBlank(message = "密码不能为空") 
+            @Pattern(regexp = "^\\d{6}$", message = "密码必须为6位数字") 
+            String password) {
+        BigDecimal balance = accountService.getBalance(accountNo, password);
         Map<String, Object> result = new HashMap<>();
-        result.put("accountNo", dto.getAccountNo());
+        result.put("accountNo", accountNo);
         result.put("balance", balance);
         return Result.success(result);
     }
