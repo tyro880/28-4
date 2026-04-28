@@ -17,9 +17,9 @@ public class TransactionRecord {
 
     private String transactionNo;
 
-    private String fromAccount;
+    private String accountNo;
 
-    private String toAccount;
+    private String oppositeAccount;
 
     private BigDecimal amount;
 

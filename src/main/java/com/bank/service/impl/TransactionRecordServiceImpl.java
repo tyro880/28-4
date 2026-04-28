@@ -19,9 +19,7 @@ public class TransactionRecordServiceImpl implements TransactionRecordService {
     @Override
     public List<TransactionRecord> getByAccountNo(String accountNo) {
         LambdaQueryWrapper<TransactionRecord> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(TransactionRecord::getFromAccount, accountNo)
-                .or()
-                .eq(TransactionRecord::getToAccount, accountNo)
+        queryWrapper.eq(TransactionRecord::getAccountNo, accountNo)
                 .orderByDesc(TransactionRecord::getCreateTime);
         return transactionRecordMapper.selectList(queryWrapper);
     }
@@ -30,9 +28,7 @@ public class TransactionRecordServiceImpl implements TransactionRecordService {
     public Page<TransactionRecord> getByAccountNoPage(String accountNo, Integer pageNum, Integer pageSize) {
         Page<TransactionRecord> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<TransactionRecord> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(TransactionRecord::getFromAccount, accountNo)
-                .or()
-                .eq(TransactionRecord::getToAccount, accountNo)
+        queryWrapper.eq(TransactionRecord::getAccountNo, accountNo)
                 .orderByDesc(TransactionRecord::getCreateTime);
         return transactionRecordMapper.selectPage(page, queryWrapper);
     }

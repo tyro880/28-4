@@ -4,7 +4,8 @@ public enum TransactionType {
     OPEN("OPEN", "开户"),
     DEPOSIT("DEPOSIT", "存款"),
     WITHDRAW("WITHDRAW", "取款"),
-    TRANSFER("TRANSFER", "转账");
+    TRANSFER_OUT("TRANSFER_OUT", "转出"),
+    TRANSFER_IN("TRANSFER_IN", "转入");
 
     private final String code;
     private final String desc;
